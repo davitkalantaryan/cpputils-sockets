@@ -45,6 +45,7 @@
 #include <stdio.h>
 #include <stdarg.h>
 #endif
+#include <qtutils/core/logger.hpp>
 #include <cinternal/undisable_compiler_warnings.h>
 
 
@@ -639,9 +640,11 @@ int tcp_server_base_p::GetStopperData(StopperData* CPPUTILS_ARG_NN a_pStpData, s
     const uint64_t inFlagsAll = this->flags.wr_all;
     this->flags.wr.shouldRun = CPPUTILS_BISTATE_MAKE_BITS_TRUE;
     ::std::thread* const pTmpThread = new ::std::thread([a_pStpData, a_count,cnPort,&clientAddr,&sema_to_wait_for_accept]() {
+        QtUtilsDebug() << " ";
         tcp_socket pollSocket;
         int rtn = -1;
         for (size_t ind(0); ind < a_count; ) {
+            QtUtilsDebug() << ind;
             clientAddr = {};
             rtn = pollSocket.ConnectV4("localhost", cnPort, -1,&clientAddr);
             if (rtn) {
@@ -655,7 +658,8 @@ int tcp_server_base_p::GetStopperData(StopperData* CPPUTILS_ARG_NN a_pStpData, s
             SysSocket aSysSock;
             pollSocket.GetSysSocketAndRelease(&aSysSock);
             a_pStpData[ind++].stp.sock = aSysSock.sock;
-        }  //  while (rtn) {
+        }  //  for (size_t ind(0); ind < a_count; ) {
+        QtUtilsDebug() << " ";
     });  //  ::std::thread tmpThread([&stpSocket,cnPort]() {
     
     const tcp_server_base::TypeConnectClbk* const aClbkIn_p = new tcp_server_base::TypeConnectClbk(this->clbk);
