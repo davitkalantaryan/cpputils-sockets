@@ -103,7 +103,7 @@ int main(void)
 }
 
 
-static void InterruptFunction(CinternalInterruptArgType1)
+static void  __stdcall InterruptFunction(CinternalInterruptArgType1)
 {
     CInternalLogDebug(" ");
 }
