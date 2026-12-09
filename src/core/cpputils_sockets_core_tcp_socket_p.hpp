@@ -21,7 +21,9 @@ class CPPUTILS_DLL_PRIVATE tcp_socket_p
 public:
 	socket_t	sock;
     int         timeoutMs;
+#ifdef _WIN64
     int         reserved01;
+#endif
     CPPUTILS_BISTATE_FLAGS_UN(
         isBlocking
     )flags;
