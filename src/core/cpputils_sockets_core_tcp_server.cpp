@@ -395,7 +395,7 @@ inline void tcp_server_base_p::ServerAcceptInline(struct sockaddr* CPPUTILS_ARG_
         if (vPollFd[1].revents & POLLIN) {
             char vcBuff[CPPUTILS_SOCKS_INTERNAL_STP_SRV_LEN + 10];
             tcp_socket  aSock(&this->stpData.pol);
-            aSock.receiveAll(vcBuff, CPPUTILS_SOCKS_INTERNAL_STP_SRV_LEN);
+            aSock.receiveSngl(vcBuff, sizeof(vcBuff));
             aSock.Release();
         }
         if (vPollFd[0].revents & POLLIN) {
@@ -634,30 +634,7 @@ int tcp_server_base_p::GetStopperData(StopperData* CPPUTILS_ARG_NN a_pStpData, s
         }  //  if (cinternal_unnamed_sema_create(sema_for_to_finish_p, 0)) {
     }  //  if (this->flags.rd.serverRunning_true) {
 
-    const int cnPort = GetPortNumberFromSocketAddressInline(this->servAddr);
     sockaddr_in clientAddr = {};
-    const uint64_t inFlagsAll = this->flags.wr_all;
-    this->flags.wr.shouldRun = CPPUTILS_BISTATE_MAKE_BITS_TRUE;
-    ::std::thread* const pTmpThread = new ::std::thread([a_pStpData, a_count,cnPort,&clientAddr,&sema_to_wait_for_accept]() {
-        tcp_socket pollSocket;
-        int rtn = -1;
-        for (size_t ind(0); ind < a_count; ) {
-            clientAddr = {};
-            rtn = pollSocket.ConnectV4("localhost", cnPort, -1,&clientAddr);
-            if (rtn) {
-                pollSocket.Close();
-                CinternalSleepInterruptableMs(10);
-                continue;
-            }
-            // wait until this connection is accepted
-            cinternal_unnamed_sema_wait(&(sema_to_wait_for_accept));
-            // store stopping socket
-            SysSocket aSysSock;
-            pollSocket.GetSysSocketAndRelease(&aSysSock);
-            a_pStpData[ind++].stp.sock = aSysSock.sock;
-        }  //  while (rtn) {
-    });  //  ::std::thread tmpThread([&stpSocket,cnPort]() {
-    
     const tcp_server_base::TypeConnectClbk* const aClbkIn_p = new tcp_server_base::TypeConnectClbk(this->clbk);
     typedef ::std::function<bool(tcp_socket&, const sockaddr_in&)>	TypeConnectExtraClbk;
     size_t ind(0);
@@ -669,7 +646,6 @@ int tcp_server_base_p::GetStopperData(StopperData* CPPUTILS_ARG_NN a_pStpData, s
         const int64_t curTid = CinternalGetCurrentTid();
         CppSocketsTcpSrvLoggerDebugLogLvl(3,"Clbk: %d, curTid: %" PRId64 ", srvTid: %" PRId64,nIter,curTid, this->serverTid);
 #endif
-
         if((a_sockAddr.sin_port==clientAddr.sin_port)&&(a_sockAddr.sin_addr.s_addr==htonl(INADDR_LOOPBACK))){
             SysSocket aSysSock;
             a_sock.GetSysSocketAndRelease(&aSysSock);
@@ -699,10 +675,37 @@ int tcp_server_base_p::GetStopperData(StopperData* CPPUTILS_ARG_NN a_pStpData, s
         (*aClbkIn_p)(a_sock,a_sockAddr);
     };
 
+    const int cnPort = GetPortNumberFromSocketAddressInline(this->servAddr);
+    const uint64_t inFlagsAll = this->flags.wr_all;
+    this->flags.wr.shouldRun = CPPUTILS_BISTATE_MAKE_BITS_TRUE;
+    ::std::thread* const pTmpThread = new ::std::thread([a_pStpData, a_count,cnPort,&clientAddr,&sema_to_wait_for_accept]() {
+        tcp_socket pollSocket;
+        int rtn = -1;
+        cinternal_sema_wait_ret_t waitRet;
+        for (size_t ind(0); ind < a_count; ) {
+            clientAddr = {};
+            rtn = pollSocket.ConnectV4("localhost", cnPort, -1,&clientAddr);
+            if (rtn) {
+                pollSocket.Close();
+                CinternalSleepInterruptableMs(10);
+                continue;
+            }
+            // wait until this connection is accepted
+            waitRet = cinternal_unnamed_sema_wait_ms(&(sema_to_wait_for_accept),2000);
+            if (!cinternal_unnamed_sema_is_ok(waitRet)) {
+                pollSocket.Close();
+                CinternalSleepInterruptableMs(10);
+                continue;
+            }
+            // store stopping socket
+            SysSocket aSysSock;
+            pollSocket.GetSysSocketAndRelease(&aSysSock);
+            a_pStpData[ind++].stp.sock = aSysSock.sock;
+        }  //  for (size_t ind(0); ind < a_count; ) {
+    });  //  ::std::thread tmpThread([&stpSocket,cnPort]() {
+
     if(sema_for_to_finish_p){
         cinternal_unnamed_sema_wait(sema_for_to_finish_p);
-        cinternal_unnamed_sema_destroy(sema_for_to_finish_p);
-        delete sema_for_to_finish_p;
     }
     else{
         RunServerInline();
@@ -710,8 +713,12 @@ int tcp_server_base_p::GetStopperData(StopperData* CPPUTILS_ARG_NN a_pStpData, s
 
     this->flags.wr_all = inFlagsAll;
     this->serverTid = inServerTid;
-    cinternal_unnamed_sema_destroy(&sema_to_wait_for_accept);
     pTmpThread->join();
+    if (sema_for_to_finish_p) {
+        cinternal_unnamed_sema_destroy(sema_for_to_finish_p);
+        delete sema_for_to_finish_p;
+    }
+    cinternal_unnamed_sema_destroy(&sema_to_wait_for_accept);
     delete pTmpThread;
     delete clbkExtra_p;
     delete aClbkIn_p;
@@ -911,7 +918,6 @@ int CStprSocks::waitForActionRaw(size_t a_rawSocksCount, pollfd* CPPUTILS_ARG_NN
 
     return pollRes;
 }
-
 
 
 void CStprSocks::wait(int a_timeoutMs) const noexcept
