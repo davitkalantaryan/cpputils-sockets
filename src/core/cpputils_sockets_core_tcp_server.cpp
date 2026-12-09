@@ -386,7 +386,9 @@ inline void tcp_server_base_p::ServerAcceptInline(struct sockaddr* CPPUTILS_ARG_
         vPollFd[1].events = POLLIN | POLLRDNORM | POLLRDBAND;
     }
 
+    QtUtilsDebug() << "this->flags.rd.shouldRun_false" << this->flags.rd.shouldRun_false << ", nPollFdCount=" << nPollFdCount;
     const int pollRes = CpputilsPoll(vPollFd, nPollFdCount, -1);
+    QtUtilsDebug() << "pollRes=" << pollRes;
     if (this->flags.rd.shouldRun_false) {
         this->flags.wr.inAcceptStack = CPPUTILS_BISTATE_MAKE_BITS_FALSE;
         return;
@@ -396,7 +398,7 @@ inline void tcp_server_base_p::ServerAcceptInline(struct sockaddr* CPPUTILS_ARG_
         if (vPollFd[1].revents & POLLIN) {
             char vcBuff[CPPUTILS_SOCKS_INTERNAL_STP_SRV_LEN + 10];
             tcp_socket  aSock(&this->stpData.pol);
-            aSock.receiveAll(vcBuff, CPPUTILS_SOCKS_INTERNAL_STP_SRV_LEN);
+            aSock.receiveSngl(vcBuff, sizeof(vcBuff));
             aSock.Release();
         }
         if (vPollFd[0].revents & POLLIN) {
@@ -635,33 +637,7 @@ int tcp_server_base_p::GetStopperData(StopperData* CPPUTILS_ARG_NN a_pStpData, s
         }  //  if (cinternal_unnamed_sema_create(sema_for_to_finish_p, 0)) {
     }  //  if (this->flags.rd.serverRunning_true) {
 
-    const int cnPort = GetPortNumberFromSocketAddressInline(this->servAddr);
     sockaddr_in clientAddr = {};
-    const uint64_t inFlagsAll = this->flags.wr_all;
-    this->flags.wr.shouldRun = CPPUTILS_BISTATE_MAKE_BITS_TRUE;
-    ::std::thread* const pTmpThread = new ::std::thread([a_pStpData, a_count,cnPort,&clientAddr,&sema_to_wait_for_accept]() {
-        QtUtilsDebug() << " ";
-        tcp_socket pollSocket;
-        int rtn = -1;
-        for (size_t ind(0); ind < a_count; ) {
-            QtUtilsDebug() << ind;
-            clientAddr = {};
-            rtn = pollSocket.ConnectV4("localhost", cnPort, -1,&clientAddr);
-            if (rtn) {
-                pollSocket.Close();
-                CinternalSleepInterruptableMs(10);
-                continue;
-            }
-            // wait until this connection is accepted
-            cinternal_unnamed_sema_wait(&(sema_to_wait_for_accept));
-            // store stopping socket
-            SysSocket aSysSock;
-            pollSocket.GetSysSocketAndRelease(&aSysSock);
-            a_pStpData[ind++].stp.sock = aSysSock.sock;
-        }  //  for (size_t ind(0); ind < a_count; ) {
-        QtUtilsDebug() << " ";
-    });  //  ::std::thread tmpThread([&stpSocket,cnPort]() {
-    
     const tcp_server_base::TypeConnectClbk* const aClbkIn_p = new tcp_server_base::TypeConnectClbk(this->clbk);
     typedef ::std::function<bool(tcp_socket&, const sockaddr_in&)>	TypeConnectExtraClbk;
     size_t ind(0);
@@ -673,7 +649,7 @@ int tcp_server_base_p::GetStopperData(StopperData* CPPUTILS_ARG_NN a_pStpData, s
         const int64_t curTid = CinternalGetCurrentTid();
         CppSocketsTcpSrvLoggerDebugLogLvl(3,"Clbk: %d, curTid: %" PRId64 ", srvTid: %" PRId64,nIter,curTid, this->serverTid);
 #endif
-
+        QtUtilsDebug() << "a_sockAddr.sin_port="<< a_sockAddr.sin_port<<", clientAddr.sin_port="<< clientAddr.sin_port<<", a_sockAddr.sin_addr.s_addr="<< a_sockAddr.sin_addr.s_addr<<", htonl(INADDR_LOOPBACK)="<< htonl(INADDR_LOOPBACK);
         if((a_sockAddr.sin_port==clientAddr.sin_port)&&(a_sockAddr.sin_addr.s_addr==htonl(INADDR_LOOPBACK))){
             SysSocket aSysSock;
             a_sock.GetSysSocketAndRelease(&aSysSock);
@@ -702,6 +678,36 @@ int tcp_server_base_p::GetStopperData(StopperData* CPPUTILS_ARG_NN a_pStpData, s
         }
         (*aClbkIn_p)(a_sock,a_sockAddr);
     };
+
+    QtUtilsDebug() << "Callback set";
+
+    const int cnPort = GetPortNumberFromSocketAddressInline(this->servAddr);
+    const uint64_t inFlagsAll = this->flags.wr_all;
+    this->flags.wr.shouldRun = CPPUTILS_BISTATE_MAKE_BITS_TRUE;
+    ::std::thread* const pTmpThread = new ::std::thread([this,a_pStpData, a_count,cnPort,&clientAddr,&sema_to_wait_for_accept]() {
+        QtUtilsDebug() << " ";
+        tcp_socket pollSocket;
+        int rtn = -1;
+        for (size_t ind(0); ind < a_count; ) {
+            QtUtilsDebug() << "ind="<<ind<<", sock="<<((int)this->serv);
+            clientAddr = {};
+            rtn = pollSocket.ConnectV4("localhost", cnPort, -1,&clientAddr);
+            QtUtilsDebug() << "rtn=" << rtn;
+            if (rtn) {
+                pollSocket.Close();
+                CinternalSleepInterruptableMs(10);
+                continue;
+            }
+            // wait until this connection is accepted
+            cinternal_unnamed_sema_wait(&(sema_to_wait_for_accept));
+            QtUtilsDebug() << "Sema waited";
+            // store stopping socket
+            SysSocket aSysSock;
+            pollSocket.GetSysSocketAndRelease(&aSysSock);
+            a_pStpData[ind++].stp.sock = aSysSock.sock;
+        }  //  for (size_t ind(0); ind < a_count; ) {
+        QtUtilsDebug() << " ";
+    });  //  ::std::thread tmpThread([&stpSocket,cnPort]() {
 
     if(sema_for_to_finish_p){
         cinternal_unnamed_sema_wait(sema_for_to_finish_p);
@@ -915,7 +921,6 @@ int CStprSocks::waitForActionRaw(size_t a_rawSocksCount, pollfd* CPPUTILS_ARG_NN
 
     return pollRes;
 }
-
 
 
 void CStprSocks::wait(int a_timeoutMs) const noexcept

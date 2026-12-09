@@ -44,7 +44,6 @@ public:
     void MakeSocketNonBlocking() noexcept;
     int  SetTimeout(int a_nTimeoutMs) noexcept;
     int  getPort()const noexcept;
-    int  waitForReadData(int a_timeoutMs)const noexcept;  // 1,2,3 => data, 0 => timeout, -1 => error, socket should be closed
     void ReplaceWithOtherSocket(tcp_socket* CPPUTILS_ARG_NN a_pMM) noexcept;
     void GetSysSocketAndRelease(SysSocket* CPPUTILS_ARG_NN a_pSysSocket) noexcept;
     void getSysSocket(SysSocket* CPPUTILS_ARG_NN a_pSysSocket)const noexcept;

@@ -9,9 +9,6 @@
 
 #include <cpputils/sockets/internal_header.h>
 
-#ifndef WaitForDataOnSocketInline_needed
-#define WaitForDataOnSocketInline_needed
-#endif
 #ifndef MakeSocketNonBlockingInline_needed
 #define MakeSocketNonBlockingInline_needed
 #endif
@@ -163,24 +160,48 @@ int tcp_socket::ConnectV4(const char* CPPUTILS_ARG_NN a_svrName, int a_port, int
         a_sockAddr_p->sin_addr.s_addr = htonl(INADDR_ANY);
         const socklen_t addr_len_inner = sizeof(struct sockaddr_in);
         const int bindRtn = bind(m_sock_data_p->sock, (struct sockaddr*)a_sockAddr_p, addr_len_inner);
-        if (!CHECK_FOR_SOCK_ERROR(bindRtn)) {
-            if(GetSocketAddressInline(m_sock_data_p->sock,a_sockAddr_p)){
-                *a_sockAddr_p = {};
-            }
-        }  //  if (!CHECK_FOR_SOCK_ERROR(bindRtn)) {
+        if (CHECK_FOR_SOCK_ERROR(bindRtn)) {
+            CpputilsCloseSocket(m_sock_data_p->sock);
+            m_sock_data_p->sock = CPPUTILS_SOCKS_CLOSE_SOCK;
+            *a_sockAddr_p = {};
+            return -1;
+        }
+        if (GetSocketAddressInline(m_sock_data_p->sock, a_sockAddr_p)) {
+            CpputilsCloseSocket(m_sock_data_p->sock);
+            m_sock_data_p->sock = CPPUTILS_SOCKS_CLOSE_SOCK;
+            *a_sockAddr_p = {};
+            return -1;
+        }  //  if (CHECK_FOR_SOCK_ERROR(bindRtn)) {
     }  //  if(a_sockAddr_p){
 
 	const socklen_t addr_len = sizeof(addr);
-	int rtn = ::connect(m_sock_data_p->sock, (struct sockaddr*)&addr, addr_len);
+	const int rtn = ::connect(m_sock_data_p->sock, (struct sockaddr*)&addr, addr_len);
+    if (rtn == 0) {
+        MakeSocketBlocking();
+        return 0;
+    }
 
-	if (rtn) {
-		if (!SOCKET_INPROGRESS_INLINE()) { return -1; }  // connect error
-		rtn = WaitForDataOnSocketInline(m_sock_data_p->sock, a_connectionTimeoutMs, DeskType::write);
-		if (rtn > 0) {
-			MakeSocketBlocking();
-			return 0;
-		}
-	}  //  if (rtn) {
+    if (!SOCKET_INPROGRESS_INLINE()) {
+        CpputilsCloseSocket(m_sock_data_p->sock);
+        m_sock_data_p->sock = CPPUTILS_SOCKS_CLOSE_SOCK;
+        return -1;
+    }
+
+    struct pollfd aPollFdFocConnect = {};
+    aPollFdFocConnect.fd = m_sock_data_p->sock;
+    aPollFdFocConnect.events = POLLOUT;
+
+    const int pollRtn = CpputilsPoll(&aPollFdFocConnect, 1, a_connectionTimeoutMs);
+    if ((pollRtn > 0) && (aPollFdFocConnect.revents & POLLOUT)) {
+        int sockError = 0;
+        cpputils_socklen_t errorLen = sizeof(sockError);
+
+        const int optRtn = getsockopt(m_sock_data_p->sock,SOL_SOCKET,SO_ERROR,reinterpret_cast<char*>(&sockError),&errorLen);
+        if ((optRtn == 0) && (sockError == 0)) {
+            MakeSocketBlocking();
+            return 0;
+        }
+    }  //  if ((pollRtn > 0) && (aPollFdFocConnect.revents & POLLOUT)) {
 
 	CpputilsCloseSocket(m_sock_data_p->sock);
 	m_sock_data_p->sock = CPPUTILS_SOCKS_CLOSE_SOCK;
@@ -240,6 +261,7 @@ int tcp_socket::receiveAll(void* a_pBuffer, size_t a_nSize)const noexcept
             }
             return nReceiveSingle;
         }  //  if(nReceiveSingle<1){
+        nReceiveTotal += nReceiveSingle;
     }  //  while(nReceiveTotal<static_cast<int>(a_nSize)){
     
     return nReceiveTotal;
@@ -330,12 +352,6 @@ int tcp_socket::SetTimeout(int a_nTimeoutMs) noexcept
     m_sock_data_p->timeoutMs = a_nTimeoutMs;
 
 	return 0;
-}
-
-
-int tcp_socket::waitForReadData(int a_timeoutMs)const noexcept
-{
-	return WaitForDataOnSocketInline(m_sock_data_p->sock, a_timeoutMs, DeskType::read);
 }
 
 
