@@ -678,7 +678,7 @@ int tcp_server_base_p::GetStopperData(StopperData* CPPUTILS_ARG_NN a_pStpData, s
     const int cnPort = GetPortNumberFromSocketAddressInline(this->servAddr);
     const uint64_t inFlagsAll = this->flags.wr_all;
     this->flags.wr.shouldRun = CPPUTILS_BISTATE_MAKE_BITS_TRUE;
-    ::std::thread* const pTmpThread = new ::std::thread([this,a_pStpData, a_count,cnPort,&clientAddr,&sema_to_wait_for_accept]() {
+    ::std::thread* const pTmpThread = new ::std::thread([a_pStpData, a_count,cnPort,&clientAddr,&sema_to_wait_for_accept]() {
         tcp_socket pollSocket;
         int rtn = -1;
         cinternal_sema_wait_ret_t waitRet;
