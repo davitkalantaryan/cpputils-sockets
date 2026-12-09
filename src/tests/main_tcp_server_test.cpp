@@ -17,9 +17,15 @@
 #include <string.h>
 #include <cinternal/undisable_compiler_warnings.h>
 
+#ifdef _WIN32
+#define CPPSOCK_SDTCALL WINAPI
+#else
+#define CPPSOCK_SDTCALL
+#endif
+
 
 static void ServerAcceptFunctionStatic(::cpputils::sockets::tcp_socket& a_sock, const sockaddr_in& a_addr);
-static void InterruptFunction(CinternalInterruptArgType1);
+static void CPPSOCK_SDTCALL InterruptFunction(CinternalInterruptArgType1);
 
 
 int main(void)
@@ -103,7 +109,7 @@ int main(void)
 }
 
 
-static void  __stdcall InterruptFunction(CinternalInterruptArgType1)
+static void  CPPSOCK_SDTCALL InterruptFunction(CinternalInterruptArgType1)
 {
     CInternalLogDebug(" ");
 }
